@@ -1,0 +1,202 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage[top=0.75in,bottom=1in,left=0.625in,right=0.625in,columnsep=0.25in]{geometry}
+\usepackage{graphicx,booktabs,tabularx,xcolor,amsmath}
+\usepackage[font=footnotesize,labelfont=bf,labelsep=period,skip=4pt]{caption}
+\usepackage[compact]{titlesec}
+\usepackage{enumitem}
+\usepackage{cite}
+\usepackage[hyphens]{url}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=black]{hyperref}
+\usepackage{microtype}
+\usepackage{balance}
+
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\Alph{subsection}}
+\titleformat{\section}{\centering\normalsize\scshape}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\itshape}{\thesubsection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{3pt}
+\setlist{nosep,leftmargin=1.2em}
+\setlength{\parskip}{0pt}
+\renewcommand{\UrlFont}{\footnotesize\ttfamily}
+\newcommand{\RQ}[1]{\textbf{RQ#1}}
+\pagestyle{plain}
+
+\title{\vspace{-0.6em}\LARGE How Many Vulnerabilities Does AI Find?\\ A Longitudinal Measurement of AI-Discovered CVEs\vspace{-0.4em}}
+
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Public claims about AI-driven vulnerability discovery have outpaced the evidence behind them. Vendors report thousands of findings while the CVE system, the shared record of what was actually disclosed, has absorbed an unprecedented rise in volume. To our knowledge, we present the first reproducible, population-level measurement of AI attribution in official CVE records. Using a snapshot of 174{,}385 published records (January 2023 to September 2026) from the CVE Program's canonical repository, we build a three-tier attribution scheme over the structured credit field and validate it with a precision audit and a recall probe against publicly documented AI discoveries. We find 862 AI-attributed records, rising from two in 2024 to 708 in 2026. In the third quarter of 2026, AI-attributed records account for 1.2\% of all published CVEs and 3.2\% of those that carry any credit. These figures are lower bounds. CVE Numbering Authorities that never populate credits published 51.0\% of all 2026 records, among them GitHub, the Linux kernel, Microsoft, Oracle, Chrome and Apple, and our pipeline recovers only 5 of 12 documented AI discoveries. Visible AI-attributed records over-represent memory-safety weaknesses (22.5\% against 14.7\%), differ strongly by operator, and show no severity or exploitation premium over human-credited records. We argue that discovery provenance should become a structured field of the CVE record, and we will release our dataset and pipeline.
+\end{abstract}
+
+\section{Introduction}
+Vulnerability disclosure changed pace in 2026. The CVE Program published 35{,}364 records in the first half of the year, 49.5\% more than in the same period of 2025~\cite{gamblinmid}. Among 21 major vendors and open-source projects, high- and critical-severity disclosures in July 2026 reached about five times the monthly record set before Anthropic announced Claude Mythos Preview~\cite{epochjuly}. NIST responded by ending universal enrichment of CVE records in the National Vulnerability Database~\cite{nistnvd}, and the curl project closed its bug bounty after its confirmed-vulnerability rate fell below 5\%~\cite{curl}. Two AI companies became CVE Numbering Authorities (CNAs) in the summer of 2026~\cite{csacna}.
+
+Much of this change is attributed to AI. Anthropic states that its coordinated disclosure program had reported 2{,}300 vulnerabilities across 392 open-source projects by 26 August 2026~\cite{anthropiccvd}. OpenAI, Google and Microsoft describe comparable efforts~\cite{openaipatch,googlebigsleep,scmedia}. Yet the question that matters for defenders, maintainers and policy makers remains without a reproducible answer: \emph{what fraction of the vulnerabilities that enter the public record was found with AI, and how is that fraction changing?} Existing evidence comes from company announcements, from editorially curated trackers~\cite{bugflation,stingrai}, or from aggregate volume trends that cannot separate AI discovery from other causes~\cite{epochjuly}.
+
+This paper measures AI attribution directly in the official CVE records. We ask three questions. \RQ{1}: How many published CVE records attribute discovery to AI systems or AI-native operators, and how has this changed since 2023? \RQ{2}: How much AI-assisted discovery is structurally invisible in these records? \RQ{3}: How do AI-attributed records differ from other records in weakness class, severity, exploitation and processing?
+
+Our contributions are the following. First, we define a transparent three-tier attribution scheme over the CVE credit field and apply it to every record with a 2023 to 2026 identifier. Second, we quantify an observability gap that has not been measured before: half of 2026 CVE volume comes from CNAs that never record who found a vulnerability. Third, we characterise the visible AI-attributed population and show that it is concentrated in a handful of operators and CNAs, which limits any general claim drawn from it.
+
+\section{Background and Related Work}
+\textbf{CVE records and credits.} A CVE record in the JSON 5 format may carry a \texttt{credits} array in the CNA container. Each entry holds free text and an optional type drawn from a fixed vocabulary that includes \emph{finder}, \emph{reporter} and \emph{tool}~\cite{cveschema}. The field is optional, and CNAs apply it inconsistently. In our snapshot only 212 credit entries use the \emph{tool} type at all, so provenance has to be recovered from free text.
+
+\textbf{Industry measurement.} Epoch AI tracks monthly CVE volume from 21 notable CNAs and cautions that part of the rise may reflect increased research interest rather than AI capability~\cite{epochjuly,epochdata}. VulnCheck identified CVE records mentioning Anthropic by keyword search and manual review~\cite{vulncheckglasswing}, examined the Anthropic disclosure ledger~\cite{vulncheckledger}, and counted 1{,}061 vulnerabilities attributed to AI-assisted discovery in the first half of 2026, of which 1.3\% were exploited in the wild~\cite{vulncheckh1}. Bugflation and Stingrai maintain curated ledgers of AI-credited findings with evidence labels~\cite{bugflation,stingrai}. The Vibe Security Radar studies the opposite direction, CVEs introduced by AI-generated code~\cite{vibe}. These efforts are valuable, but none reports a denominator, an error estimate or a coverage analysis.
+
+\textbf{Academic work.} Research on AI for offensive security has focused on capability, for example agents that exploit one-day vulnerabilities~\cite{fang2024} and benchmarks built from real CVEs~\cite{cvebench}. HoF-Bench turns 95 CVEs credited to AISLE's analyzer into a rediscovery benchmark~\cite{hofbench}. Studies of bug bounty programs examine report quality and triage cost~\cite{finifter2013,ayala2025,zheng2025}, and recent work documents methodological pitfalls in LLM security research~\cite{evertz2026}. To our knowledge, no peer-reviewed study measures the prevalence of AI discovery across the CVE population.
+
+\section{Methodology}
+\subsection{Data}
+We cloned the CVE Program's canonical repository~\cite{cvelist} at commit \texttt{5d2b11a} (23 September 2026, 03:31 UTC) and parsed all 178{,}670 records whose identifiers fall in 2023 to 2026. Of these, 174{,}404 are published and 4{,}266 rejected. We restrict analysis to records published between 1 January 2023 and 22 September 2026, which leaves 174{,}385 records (67{,}412 in 2026). For each record we extract the assigning CNA, publication and reservation dates, CNA credits, references, the first CWE identifier and a CVSS base score (CNA score first, then any ADP score, preferring version 4.0 over 3.1 and 3.0). We join the CISA Known Exploited Vulnerabilities catalog, version 2026.09.22~\cite{kev}.
+
+\subsection{Tiered Attribution}
+Free-text credits vary widely, from ``Claude Opus 4.8'' to ``Red Hat would like to thank AISLE Research for reporting this issue.'' We therefore separate what a credit asserts about the method from what it asserts about the operator (Table~\ref{tab:tiers}).
+
+\begin{table}[t]
+\caption{Attribution tiers and record counts (published records, January 2023 to September 2026).}
+\label{tab:tiers}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l X r@{}}
+\toprule
+Tier & Evidence required in the CVE record & Records \\
+\midrule
+L1 & A credit names an AI model, agent or AI system (e.g., Claude, Codex, GPT-5.5, Big Sleep, OSS-Fuzz-Gen, GLM-5.1, an ``AI SAST'' scanner) & 310 \\
+L2 & A credit names an AI lab or a vetted AI-native research operator, without naming a model & 545 \\
+L3 & No credit evidence; a reference links to an operator's disclosure page & 7 \\
+\midrule
+ & Total AI-attributed & 862 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+An operator enters the L2 list only if it publicly describes its vulnerability research as AI-driven. The list covers Anthropic, OpenAI, Microsoft's Autonomous Code Security team~\cite{scmedia}, AISLE~\cite{hofbench}, XBOW~\cite{xbow}, ZAST.AI~\cite{zast}, depthfirst~\cite{depthfirst}, ZeroPath~\cite{zeropath}, Striga~\cite{striga}, Hacktron~\cite{hacktron} and Theori's Xint Code~\cite{xint}. We made three conservative exclusions. Calif is counted only when a credit names its collaboration with Claude or Codex, because its earlier credits (2023 and 2024) predate its AI program~\cite{calif}. Companies with an ``.ai'' domain whose research method we could not verify are excluded. Record descriptions are not used: 945 published descriptions match AI-related terms, and in the records we inspected these terms name AI products (for example ``Claude Code'' or ``TensorRT-LLM'') as the \emph{affected} software rather than the finder. Each record also receives an operator label, assigned by the first matching entity in the order Anthropic, OpenAI, Google, Microsoft, AISLE, XBOW, then other. A record credited to a human researcher working ``in collaboration with Claude'' is thus labelled Anthropic at tier L1.
+
+\subsection{Validation}
+\textbf{Precision.} We drew a random sample of 120 AI-attributed records (39 L1, 81 L2) and read every credit string. All 120 matches were correct in the sense that the credit genuinely names the AI system or operator; none arose from an unrelated string. L2 precision is, by construction, operator-level: a credit to an AI-native firm does not prove that a specific finding used AI.
+
+\textbf{Recall.} We assembled a probe set of 12 CVEs whose AI discovery is documented by the discoverer or by an industry tracker (Table~\ref{tab:probe}). Our pipeline recovers 5 of 12, a recall of 41.7\% (Wilson 95\% interval 19.3\% to 68.1\%~\cite{wilson1927}). Every miss has an empty or human-only credit field. The probe set is small and biased toward prominent cases, so we read it as evidence of systematic under-recording rather than as a calibrated recall estimate.
+
+\begin{table}[t]
+\caption{Recall probe: CVEs whose AI discovery is publicly documented, and what the CVE record itself reveals.}
+\label{tab:probe}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}l l X l@{}}
+\toprule
+CVE & CNA & Documented AI discoverer & Record \\
+\midrule
+2026-4747 & FreeBSD & Claude Mythos Preview~\cite{vulncheckglasswing} & L1 \\
+2025-6965 & Google & Big Sleep~\cite{googlebigsleep} & L1 \\
+2024-9143 & OpenSSL & OSS-Fuzz AI targets~\cite{ossfuzz} & L1 \\
+2026-5194 & wolfSSL & Anthropic~\cite{anthropiccvd} & L2 \\
+2026-8390 & Mozilla & OpenAI, GPT-5.5~\cite{openaipatch} & L2 \\
+2026-34197 & Apache & Claude-assisted~\cite{vulncheckwave} & human only \\
+2026-15903 & Chrome & GPT-5.6-Cyber~\cite{openaidaybreak} & no credit \\
+2026-33827 & Microsoft & MDASH~\cite{scmedia} & no credit \\
+2026-33824 & Microsoft & MDASH~\cite{scmedia} & no credit \\
+2026-41089 & Microsoft & MDASH~\cite{scmedia} & no credit \\
+2026-21536 & Microsoft & XBOW~\cite{stingrai} & no credit \\
+2026-28952 & Apple & AI-credited in vendor advisory~\cite{stingrai} & no credit \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Results}
+\subsection{RQ1: Volume and Trend}
+Figure~\ref{fig:monthly} places the AI-attributed series against total CVE volume. Attribution is almost absent before mid-2025: we find two records in 2024 and 152 in 2025. The 2025 total is dominated by a burst of ZAST.AI credits published through VulDB in July and August (86 of the 105 records in the third quarter). A sustained rise begins in early 2026. Monthly AI-attributed records grow from 28 in January to 176 in August, and records at the strictest tier (L1) reach 88 in the first 22 days of September, the highest monthly value in the series.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/fig1_monthly.pdf}
+\caption{Monthly published CVE records (a) and AI-attributed records by operator (b), January 2024 to 22 September 2026. Dashed lines mark the public disclosure of the Big Sleep SQLite finding (July 2025), the launch of Codex Security (March 2026) and the announcement of Project Glasswing (April 2026). The black line counts tier-L1 records, where a credit names the AI model or system. September 2026 is partial.}
+\label{fig:monthly}
+\end{figure*}
+
+Figure~\ref{fig:share} expresses the same data as a share. In 2026, AI-attributed records make up 1.05\% of all published records and 2.58\% of the records that carry any credit. Both shares grow in every quarter of 2026, reaching 1.23\% and 3.21\% in the third quarter. Four operators account for 83.8\% of all attributed records: Anthropic (242), AISLE (221), ZAST.AI (162) and OpenAI (97). Google (22), XBOW (8) and Microsoft (2) appear far less often than their public profiles would suggest, a pattern that the next subsection explains. Table~\ref{tab:ops} shows how differently the operators reach the record. Anthropic's credits usually name the model, so 87\% of its records are tier L1; AISLE credits its research team by name and almost never the analyzer, so 99.5\% of its records sit at L2. ZAST.AI's records reach the CVE system almost entirely through VulDB.
+
+\begin{table}[t]
+\caption{AI-attributed records by operator. ``CNAs'' counts distinct assigning CNAs; the last column gives the CNA that published the largest share of the operator's records.}
+\label{tab:ops}
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabularx}{\columnwidth}{@{}l r r r r c r X@{}}
+\toprule
+Operator & Total & L1 & L2 & L3 & First & CNAs & Main CNA (share) \\
+\midrule
+Anthropic & 242 & 211 & 29 & 2 & 2026-02 & 26 & CIRCL (26\%) \\
+AISLE & 221 & 1 & 220 & 0 & 2025-09 & 18 & Red Hat (36\%) \\
+ZAST.AI & 162 & 0 & 162 & 0 & 2025-07 & 2 & VulDB (91\%) \\
+OpenAI & 97 & 13 & 84 & 0 & 2025-09 & 10 & JFrog (35\%) \\
+Google & 22 & 19 & 0 & 3 & 2024-10 & 5 & Google (68\%) \\
+XBOW & 8 & 0 & 6 & 2 & 2024-11 & 5 & Apache (38\%) \\
+Microsoft & 2 & 0 & 2 & 0 & 2026-07 & 1 & curl (100\%) \\
+Other & 108 & 66 & 42 & 0 & 2025-06 & 19 & Fluid Attacks (36\%) \\
+\midrule
+All & 862 & 310 & 545 & 7 & & & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig4_share.pdf}
+\caption{Quarterly share of AI-attributed records among all published records and among records with a non-empty credit field. The third quarter of 2026 ends on 22 September.}
+\label{fig:share}
+\end{figure}
+
+\subsection{RQ2: The Observability Gap}
+Only 40.7\% of the records published in 2026 carry any credit. The gap is not random noise; it is a property of individual CNAs (Figure~\ref{fig:coverage}). The 121 CNAs whose credit coverage is below 1\% published 51.0\% of all 2026 records. Several of the largest CNAs never populate the field: GitHub (10{,}541 records, one credited), the Linux kernel (6{,}546), Oracle (3{,}076), Microsoft (2{,}960), Chrome (2{,}794), Adobe (827) and Apple (805). Mozilla, Apache, Red Hat and OpenSSL, by contrast, credit most or all findings, and together they account for 240 of the 708 AI-attributed records of 2026. Visible AI attribution is therefore concentrated: it appears at 43 of 380 active CNAs, and the top five (Red Hat, CIRCL, VulnCheck, Apache and Mozilla) publish 49.3\% of it.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig2_coverage.pdf}
+\caption{The 16 CNAs with the most published records in 2026, with the share of their records that carry a credit and the number of AI-attributed records. Grey bars mark CNAs whose records are structurally unable to reveal who, or what, found a vulnerability.}
+\label{fig:coverage}
+\end{figure}
+
+This structure explains every miss in the recall probe. Microsoft reports that its MDASH harness contributed to 16 vulnerabilities in its April and May 2026 updates~\cite{scmedia}, but its CVE records carry no credits. OpenAI documents a V8 vulnerability found with GPT-5.6-Cyber~\cite{openaidaybreak}, and the Chrome CNA records no credit for it. Two external counts point in the same direction. VulnCheck attributes 1{,}061 vulnerabilities to AI-assisted discovery in the first half of 2026~\cite{vulncheckh1}, whereas the public credit field supports 298 in the same period, a ratio of 3.6. Anthropic's dashboard lists 177 CVE records issued for its disclosed findings as of 26 August 2026~\cite{anthropiccvd}; credit fields attribute 148 records to Anthropic by that date, even though our Anthropic label also covers collaborations outside that program. The two sets are not identical, so the comparison is indicative only. If the uncredited 59.3\% of 2026 records contained AI-found vulnerabilities at the rate observed in credited records, the 2026 total would be close to 1{,}740 rather than 708. We regard this as a scenario, not an estimate, because the CNAs that omit credits (large vendors with internal research teams) differ from those that include them.
+
+\subsection{RQ3: What the Visible Records Contain}
+\textbf{Weakness classes.} Among CWE-mapped records in 2026, 22.5\% of AI-attributed records are memory-safety weaknesses (out-of-bounds read or write, use-after-free, overflow and related classes), against 14.7\% of all records ($\chi^2 = 32.0$, $p < 10^{-7}$). Web and access-control weaknesses show the reverse pattern (37.8\% against 46.5\%). Figure~\ref{fig:profile}(a) shows that the aggregate hides strong operator effects. AISLE, which audits C infrastructure such as OpenSSL, curl and GnuTLS, reports memory-safety issues in 39.1\% of its records. ZAST.AI's records are 71.7\% web and access-control flaws with no memory-safety entries, and OpenAI's are 57.0\% web.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig3_profile.pdf}
+\caption{Weakness family (a) and share of high or critical CVSS scores (b) for all 2026 records and for the four largest AI operators. Memory safety covers 12 CWE classes (e.g., CWE-787, 125, 416, 476); web and access control covers 16 (e.g., CWE-79, 89, 22, 862, 918).}
+\label{fig:profile}
+\end{figure}
+
+\textbf{Severity.} AI-attributed records do not score higher than human-credited records. In 2026, 48.4\% of AI-attributed records are rated high or critical, against 46.2\% of other credited records ($\chi^2 = 1.18$, $p = 0.28$) and 54.6\% of all records. The median score is 6.9 in both credited groups. Operators diverge again (Figure~\ref{fig:profile}b): 56.6\% of Anthropic's records are high or critical, against 7.6\% of ZAST.AI's.
+
+\textbf{Exploitation.} Four AI-attributed records appear in the KEV catalog: CVE-2025-5086 (DELMIA Apriso, Hacktron), CVE-2026-34486 (Apache Tomcat, Striga) and two JFrog Artifactory records credited to an OpenAI researcher. The 2026 KEV rate is 0.42\% for AI-attributed records (3 of 708) and 0.24\% for all records (Fisher's exact test, $p = 0.25$). This agrees with VulnCheck's finding that AI-attributed vulnerabilities are exploited at roughly the base rate~\cite{vulncheckh1}. Exploitation data for 2026 records are still immature, since KEV listings accrue over years.
+
+\textbf{Processing.} The median time from reservation to publication is 6.6 days for AI-attributed records and 8.0 days for other credited records in 2026. Rejections of 2023 to 2026 identifiers rose from 256 (last updated in 2023) to 1{,}932 (last updated in 2026), yet no rejection reason mentions AI, so fabricated AI reports such as the batch MITRE rejected in August 2026~\cite{register} leave no provenance trace in the record either.
+
+\section{Discussion}
+\textbf{Headline shares are lower bounds.} The most defensible statement our data supports is that at least 1\% of 2026 CVE records, and at least 3\% of credited records in the third quarter, carry explicit AI attribution, and that the credited share nearly doubled between the first and third quarters of 2026 while the monthly count grew sixfold. Figures from vendor announcements measure findings, many of which never become CVE records; the CVE record, in turn, omits provenance for half of the volume. Neither source alone describes the phenomenon, and studies that rely on credit fields will systematically favour operators that publish through open-source CNAs.
+
+\textbf{Visible AI discovery is shaped by operators, not by a single ``AI'' effect.} The weakness and severity profiles of Anthropic, AISLE, OpenAI and ZAST.AI differ more from one another than the aggregate AI population differs from the human baseline. Conclusions about what ``AI finds'' therefore depend on which operators happen to be visible, and aggregate comparisons should be stratified by operator.
+
+\textbf{Provenance belongs in the record.} The CVE format already defines a \emph{tool} credit type~\cite{cveschema}, but it is almost unused. We recommend (i) a structured discovery-provenance field with a controlled vocabulary (autonomous AI, AI-assisted, human, fuzzing, unknown), (ii) CNA guidance that asks reporters to declare AI use, as Anthropic's disclosure policy already does for its own reports~\cite{anthropicpolicy}, and (iii) the use of the EU Cyber Resilience Act reporting pipeline, which has applied since 11 September 2026~\cite{cra}, to collect provenance for the vulnerabilities it covers. Structured provenance would also let maintainers route AI-generated reports to validation, which matters given the triage burden documented at curl~\cite{curl} and GitHub~\cite{cyberdive}.
+
+\textbf{Threats to validity.} L2 attribution is operator-level and may include human findings by staff of AI-native firms. Operators have an incentive to claim credit, and reporters who use general-purpose assistants rarely disclose it, so the two biases act in opposite directions on different parts of the population. ZAST.AI's 2025 records come through VulDB, whose assignments receive limited vendor validation. We analyse only 2023 to 2026 identifiers, a single snapshot and the English credit text. The recall probe is small. Future work will add GitHub Security Advisory credits, which GitHub records outside the CVE entry, apply capture-recapture estimation~\cite{chao1987} across independent sources such as vendor ledgers and industry trackers, and repeat the measurement quarterly.
+
+\section{Ethics and Data Availability}
+All data used in this study are public CVE records, the public KEV catalog and published vendor or industry statements. We analyse disclosed and, in almost all cases, patched vulnerabilities, and we do not generate, test or reproduce any exploit. Individual researchers appear in credit strings; our analysis and released data aggregate them at the operator level and do not profile individuals. The attribution rules, operator list with the public source used to vet each entry, record-level labels and analysis code will be released under an open licence together with the snapshot identifier, so that the measurement can be repeated on any later snapshot.
+
+\section{Conclusion}
+Official CVE records show that AI-attributed discovery grew from a curiosity in 2024 to about one in thirty credited records by the third quarter of 2026. The same records also show why that number understates reality: the CNAs that publish half of all CVEs never say who found a vulnerability. Measuring AI's contribution to vulnerability discovery requires provenance to be recorded, not inferred. Our dataset, attribution rules and analysis code will be released with this paper.
+
+{\footnotesize
+\balance
+\bibliographystyle{ieeetr}
+\bibliography{refs}
+}
+\end{document}
